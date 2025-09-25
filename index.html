@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>人生哲学マップ作成システム</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: #f5f5f5;
+            overflow: hidden;
+        }
+
+        .header {
+            background-color: #2c3e50;
+            color: white;
+            padding: 10px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .project-selector {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        select, button {
+            padding: 5px 10px;
+            border: none;
+            border-radius: 4px;
+            background-color: white;
+            cursor: pointer;
+        }
+
+        select:hover, button:hover {
+            background-color: #ecf0f1;
+        }
+
+        .canvas-container {
+            position: relative;
+            width: 100vw;
+            height: calc(100vh - 60px);
+        }
+
+        #canvas {
+            background-color: white;
+            cursor: crosshair;
+            display: block;
+        }
+
+        .context-menu {
+            position: absolute;
+            background-color: rgba(255, 255, 255, 0.95);
+            border-radius: 100px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            padding: 10px;
+            z-index: 1000;
+            pointer-events: auto;
+        }
+
+        .menu-item {
+            position: absolute;
+            width: 80px;
+            height: 30px;
+            background-color: #3498db;
+            color: white;
+            border: none;
+            border-radius: 15px;
+            cursor: pointer;
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transform-origin: center;
+            transition: all 0.2s ease;
+        }
+
+        .menu-item:hover {
+            background-color: #2980b9;
+            transform: scale(1.1);
+        }
+
+        .menu-item.main { background-color: #3498db; }
+        .menu-item.complement { background-color: #27ae60; }
+        .menu-item.derivative { background-color: #e67e22; }
+        .menu-item.delete { background-color: #e74c3c; }
+        .menu-item.delete { background-color: #e74c3c; }
+        .menu-item.deleteConnection { background-color: #e74c3c; }
+        .menu-item.cancel { background-color: #95a5a6; }
+
+        .text-input {
+            position: absolute;
+            border: 2px solid #3498db;
+            border-radius: 4px;
+            padding: 5px;
+            font-size: 14px;
+            background-color: white;
+            z-index: 1001;
+            min-width: 100px;
+        }
+
+        .legend {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background-color: rgba(255, 255, 255, 0.9);
+            padding: 10px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            font-size: 12px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>人生哲学マップ</h1>
+        <div class="project-selector">
+            <select id="projectSelect">
+                <option value="哲学マップ1">哲学マップ1</option>
+            </select>
+            <button onclick="addNewProject()">新規作成</button>
+            <button onclick="saveProject()">保存</button>
+            <button onclick="exportToPNG()">PNG出力</button>
+        </div>
+    </div>
+
+    <div class="canvas-container">
+        <canvas id="canvas"></canvas>
+        
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #E3F2FD;"></div>
+                <span>主題ノード</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #E8F5E8;"></div>
+                <span>補完ノード</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #FFF3E0;"></div>
+                <span>派生ノード</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #1976D2;"></div>
+                <span>主軸の矢印（時間変化）</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #388E3C;"></div>
+                <span>補完の矢印</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color" style="background-color: #F57C00;"></div>
+                <span>派生の矢印</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // データ構造を最初に初期化
+        let nodes = [];
+        let connections = [];
+        let selectedNode = null;
+        let editingNode = null;
+        let contextMenu = null;
+        let isDragging = false;
+        let isDrawingConnection = false;
+        let connectionStart = null;
+        let mousePos = { x: 0, y: 0 };
+
+        // 色定義
+        const NODE_COLORS = {
+            main: '#E3F2FD',
+            complement: '#E8F5E8',
+            derivative: '#FFF3E0'
+        };
+
+        const ARROW_COLORS = {
+            main: '#1976D2',
+            complement: '#388E3C',
+            derivative: '#F57C00'
+        };
+
+        // キャンバスの取得
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // キャンバスサイズを設定
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight - 60;
+            redraw();
+        }
+
+        // 再描画（関数を先に定義）
+        function redraw() {
+            if (!canvas || !ctx) return;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // 接続線を先に描画
+            connections.forEach(conn => {
+                drawArrow(conn);
+            });
+            
+            // 描画中の接続線
+            if (isDrawingConnection && connectionStart) {
+                ctx.strokeStyle = '#3498db';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([5, 5]);
+                ctx.beginPath();
+                
+                let startX = connectionStart.x;
+                let startY = connectionStart.y;
+                
+                if (connectionStart.type === 'connection') {
+                    startX = connectionStart.connectionPoint.x;
+                    startY = connectionStart.connectionPoint.y;
+                }
+                
+                ctx.moveTo(startX, startY);
+                ctx.lineTo(mousePos.x, mousePos.y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+            
+            // ノードを描画
+            nodes.forEach(drawNode);
+        }
+
+        // ノード作成
+        function createNode(type, x, y) {
+            const node = {
+                id: Date.now(),
+                x: x,
+                y: y,
+                text: `新しい${type === 'main' ? '主題' : type === 'complement' ? '補完' : '派生'}`,
+                type: type,
+                subNodeCount: 0,
+                radius: 40
+            };
+            nodes.push(node);
+            hideContextMenu();
+            redraw();
+        }
+
+        // 円形メニュー表示
+        function showContextMenu(x, y, targetNode = null, targetConnection = null) {
+            hideContextMenu();
+            
+            const menuDiv = document.createElement('div');
+            menuDiv.className = 'context-menu';
+            menuDiv.style.left = (x - 50) + 'px';
+            menuDiv.style.top = (y - 50) + 'px';
+            menuDiv.style.width = '100px';
+            menuDiv.style.height = '100px';
+            menuDiv.style.position = 'absolute';
+
+            let menuItems;
+            
+            if (targetConnection) {
+                // 線上での右クリック
+                menuItems = [
+                    { label: '矢印削除', action: 'deleteConnection', angle: 0 },
+                    { label: '閉じる', action: 'cancel', angle: 180 }
+                ];
+            } else if (targetNode) {
+                // ノード上での右クリック
+                menuItems = [
+                    { label: 'ノード削除', action: 'delete', angle: 0 },
+                    { label: '閉じる', action: 'cancel', angle: 180 }
+                ];
+            } else {
+                // 空白での右クリック
+                menuItems = [
+                    { label: '主題', action: 'main', angle: 0 },
+                    { label: '補完', action: 'complement', angle: 72 },
+                    { label: '派生', action: 'derivative', angle: 144 },
+                    { label: '閉じる', action: 'cancel', angle: 216 }
+                ];
+            }
+
+            menuItems.forEach(item => {
+                const button = document.createElement('button');
+                button.className = `menu-item ${item.action}`;
+                button.textContent = item.label;
+                button.style.position = 'absolute';
+                
+                // 円形配置の計算
+                const radius = 60;
+                const radian = (item.angle * Math.PI) / 180;
+                const itemX = 50 + radius * Math.cos(radian) - 40;
+                const itemY = 50 + radius * Math.sin(radian) - 15;
+                
+                button.style.left = itemX + 'px';
+                button.style.top = itemY + 'px';
+                
+                button.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (item.action === 'delete' && targetNode) {
+                        deleteNode(targetNode);
+                    } else if (item.action === 'deleteConnection' && targetConnection) {
+                        deleteConnection(targetConnection);
+                    } else if (item.action !== 'cancel' && item.action !== 'delete' && item.action !== 'deleteConnection') {
+                        createNode(item.action, x, y);
+                    } else {
+                        hideContextMenu();
+                    }
+                });
+                
+                menuDiv.appendChild(button);
+            });
+
+            document.querySelector('.canvas-container').appendChild(menuDiv);
+            contextMenu = menuDiv;
+        }
+
+        // メニュー非表示
+        function hideContextMenu() {
+            if (contextMenu) {
+                contextMenu.remove();
+                contextMenu = null;
+            }
+        }
+
+        // ノード削除
+        function deleteNode(node) {
+            nodes = nodes.filter(n => n.id !== node.id);
+            connections = connections.filter(c => 
+                !(c.fromType === 'node' && c.from === node.id) && 
+                !(c.toType === 'node' && c.to === node.id)
+            );
+            hideContextMenu();
+            redraw();
+        }
+
+        // 接続削除
+        function deleteConnection(targetConnection) {
+            connections = connections.filter(c => c !== targetConnection);
+            
+            // 削除された接続に関連するノードのsubNodeCountを更新
+            if (targetConnection.fromType === 'node') {
+                const fromNode = nodes.find(n => n.id === targetConnection.from);
+                if (fromNode && fromNode.subNodeCount > 0) {
+                    fromNode.subNodeCount--;
+                }
+            }
+            
+            hideContextMenu();
+            redraw();
+        }
+
+        // ノード描画
+        function drawNode(node) {
+            // ノードサイズを計算（主題は常に大きく、接続数に応じてサイズが変わる）
+            let baseSize = node.type === 'main' ? 50 : 40; // 主題ノードは基本的に大きい
+            const size = Math.max(baseSize, baseSize + node.subNodeCount * 8);
+            
+            // ノード背景
+            ctx.fillStyle = NODE_COLORS[node.type];
+            ctx.strokeStyle = selectedNode === node ? '#3498db' : '#bdc3c7';
+            ctx.lineWidth = selectedNode === node ? 3 : 1;
+            
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, size, 0, 2 * Math.PI);
+            ctx.fill();
+            ctx.stroke();
+
+            // テキスト描画
+            ctx.fillStyle = '#2c3e50';
+            ctx.font = node.type === 'main' ? '16px Arial' : '14px Arial'; // 主題ノードのフォントも大きく
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            
+            const lines = wrapText(node.text, size * 1.5);
+            const lineHeight = node.type === 'main' ? 18 : 16;
+            const startY = node.y - (lines.length - 1) * lineHeight / 2;
+            
+            lines.forEach((line, index) => {
+                ctx.fillText(line, node.x, startY + index * lineHeight);
+            });
+        }
+
+        // テキストを折り返し
+        function wrapText(text, maxWidth) {
+            const words = text.split('');
+            const lines = [];
+            let currentLine = '';
+
+            for (let word of words) {
+                const testLine = currentLine + word;
+                const metrics = ctx.measureText(testLine);
+                if (metrics.width > maxWidth && currentLine !== '') {
+                    lines.push(currentLine);
+                    currentLine = word;
+                } else {
+                    currentLine = testLine;
+                }
+            }
+            lines.push(currentLine);
+            return lines;
+        }
+
+        // 矢印描画（サイズ計算も修正）
+        function drawArrow(connection) {
+            let startX, startY, endX, endY;
+            
+            if (connection.fromType === 'node') {
+                const fromNode = nodes.find(n => n.id === connection.from);
+                if (!fromNode) return;
+                
+                // ノードサイズを正しく計算
+                let fromBaseSize = fromNode.type === 'main' ? 50 : 40;
+                const fromSize = Math.max(fromBaseSize, fromBaseSize + fromNode.subNodeCount * 8);
+                
+                if (connection.toType === 'node') {
+                    // ノードからノード
+                    const toNode = nodes.find(n => n.id === connection.to);
+                    if (!toNode) return;
+                    
+                    let toBaseSize = toNode.type === 'main' ? 50 : 40;
+                    const toSize = Math.max(toBaseSize, toBaseSize + toNode.subNodeCount * 8);
+                    
+                    const angle = Math.atan2(toNode.y - fromNode.y, toNode.x - fromNode.x);
+                    startX = fromNode.x + Math.cos(angle) * (fromSize + 5);
+                    startY = fromNode.y + Math.sin(angle) * (fromSize + 5);
+                    endX = toNode.x - Math.cos(angle) * (toSize + 5);
+                    endY = toNode.y - Math.sin(angle) * (toSize + 5);
+                } else {
+                    // ノードから線上の点
+                    endX = connection.connectionPoint.x;
+                    endY = connection.connectionPoint.y;
+                    
+                    const angle = Math.atan2(endY - fromNode.y, endX - fromNode.x);
+                    startX = fromNode.x + Math.cos(angle) * (fromSize + 5);
+                    startY = fromNode.y + Math.sin(angle) * (fromSize + 5);
+                }
+            } else {
+                // 線上の点から
+                startX = connection.fromConnectionPoint ? connection.fromConnectionPoint.x : connection.connectionPoint.x;
+                startY = connection.fromConnectionPoint ? connection.fromConnectionPoint.y : connection.connectionPoint.y;
+                
+                if (connection.toType === 'node') {
+                    // 線上の点からノード
+                    const toNode = nodes.find(n => n.id === connection.to);
+                    if (!toNode) return;
+                    
+                    let toBaseSize = toNode.type === 'main' ? 50 : 40;
+                    const toSize = Math.max(toBaseSize, toBaseSize + toNode.subNodeCount * 8);
+                    
+                    const angle = Math.atan2(toNode.y - startY, toNode.x - startX);
+                    endX = toNode.x - Math.cos(angle) * (toSize + 5);
+                    endY = toNode.y - Math.sin(angle) * (toSize + 5);
+                } else {
+                    // 線から線
+                    endX = connection.toConnectionPoint.x;
+                    endY = connection.toConnectionPoint.y;
+                }
+            }
+
+            ctx.strokeStyle = ARROW_COLORS[connection.type];
+            ctx.lineWidth = connection.type === 'main' ? 3 : 2;
+            
+            // 線を描画
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            ctx.lineTo(endX, endY);
+            ctx.stroke();
+
+            // 矢印の頭を描画
+            const angle = Math.atan2(endY - startY, endX - startX);
+            const arrowLength = 15;
+            const arrowAngle = Math.PI / 6;
+            
+            ctx.beginPath();
+            ctx.moveTo(endX, endY);
+            ctx.lineTo(
+                endX - arrowLength * Math.cos(angle - arrowAngle),
+                endY - arrowLength * Math.sin(angle - arrowAngle)
+            );
+            ctx.moveTo(endX, endY);
+            ctx.lineTo(
+                endX - arrowLength * Math.cos(angle + arrowAngle),
+                endY - arrowLength * Math.sin(angle + arrowAngle)
+            );
+            ctx.stroke();
+            
+            // 接続点にマークを表示（線に関連する場合）
+            if (connection.fromType === 'connection' || connection.toType === 'connection') {
+                // 開始点のマーク
+                if (connection.fromType === 'connection') {
+                    ctx.fillStyle = ARROW_COLORS[connection.type];
+                    ctx.beginPath();
+                    ctx.arc(startX, startY, 4, 0, 2 * Math.PI);
+                    ctx.fill();
+                }
+                
+                // 終了点のマーク
+                if (connection.toType === 'connection') {
+                    ctx.fillStyle = ARROW_COLORS[connection.type];
+                    ctx.beginPath();
+                    ctx.arc(endX, endY, 4, 0, 2 * Math.PI);
+                    ctx.fill();
+                }
+            }
+        }
+
+        // ノード検索（サイズ計算も同様に修正）
+        function findNodeAt(x, y) {
+            for (let node of nodes) {
+                let baseSize = node.type === 'main' ? 50 : 40;
+                const size = Math.max(baseSize, baseSize + node.subNodeCount * 8);
+                const distance = Math.sqrt((x - node.x) ** 2 + (y - node.y) ** 2);
+                if (distance <= size) {
+                    return node;
+                }
+            }
+            return null;
+        }
+
+        // 線上の点を検索（サイズ修正）
+        function findConnectionAt(x, y) {
+            const threshold = 10; // クリック判定の閾値
+            
+            for (let connection of connections) {
+                if (connection.fromType !== 'node' || connection.toType !== 'node') continue;
+                
+                const fromNode = nodes.find(n => n.id === connection.from);
+                const toNode = nodes.find(n => n.id === connection.to);
+                
+                if (!fromNode || !toNode) continue;
+                
+                // ノードサイズを正しく計算
+                let fromBaseSize = fromNode.type === 'main' ? 50 : 40;
+                const fromSize = Math.max(fromBaseSize, fromBaseSize + fromNode.subNodeCount * 8);
+                let toBaseSize = toNode.type === 'main' ? 50 : 40;
+                const toSize = Math.max(toBaseSize, toBaseSize + toNode.subNodeCount * 8);
+                
+                // 線の開始点と終了点
+                const angle = Math.atan2(toNode.y - fromNode.y, toNode.x - fromNode.x);
+                const startX = fromNode.x + Math.cos(angle) * (fromSize + 5);
+                const startY = fromNode.y + Math.sin(angle) * (fromSize + 5);
+                const endX = toNode.x - Math.cos(angle) * (toSize + 5);
+                const endY = toNode.y - Math.sin(angle) * (toSize + 5);
+                
+                // 点と線分の距離を計算
+                const distance = distanceToLineSegment(x, y, startX, startY, endX, endY);
+                
+                if (distance <= threshold) {
+                    // 線上の最も近い点を計算
+                    const closestPoint = getClosestPointOnLine(x, y, startX, startY, endX, endY);
+                    return {
+                        connection: connection,
+                        point: closestPoint,
+                        type: 'connection'
+                    };
+                }
+            }
+            return null;
+        }
+
+        // 点と線分の距離を計算
+        function distanceToLineSegment(px, py, x1, y1, x2, y2) {
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const length = Math.sqrt(dx * dx + dy * dy);
+            
+            if (length === 0) return Math.sqrt((px - x1) ** 2 + (py - y1) ** 2);
+            
+            const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (length * length)));
+            const projectionX = x1 + t * dx;
+            const projectionY = y1 + t * dy;
+            
+            return Math.sqrt((px - projectionX) ** 2 + (py - projectionY) ** 2);
+        }
+
+        // 線上の最も近い点を取得
+        function getClosestPointOnLine(px, py, x1, y1, x2, y2) {
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const length = Math.sqrt(dx * dx + dy * dy);
+            
+            if (length === 0) return { x: x1, y: y1 };
+            
+            const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (length * length)));
+            
+            return {
+                x: x1 + t * dx,
+                y: y1 + t * dy
+            };
+        }
+
+        // テキスト編集開始
+        function startTextEdit(node) {
+            editingNode = node;
+            const input = document.createElement('input');
+            input.className = 'text-input';
+            input.value = node.text;
+            input.style.left = (node.x - 50) + 'px';
+            input.style.top = (node.y - 15) + 'px';
+            
+            input.onblur = input.onkeydown = (e) => {
+                if (e.type === 'blur' || e.key === 'Enter') {
+                    node.text = input.value;
+                    input.remove();
+                    editingNode = null;
+                    redraw();
+                }
+            };
+            
+            document.querySelector('.canvas-container').appendChild(input);
+            input.focus();
+            input.select();
+        }
+
+        // プロジェクト管理
+        function addNewProject() {
+            const projectName = prompt('新しいプロジェクト名:');
+            if (projectName) {
+                const select = document.getElementById('projectSelect');
+                const option = document.createElement('option');
+                option.value = projectName;
+                option.textContent = projectName;
+                select.appendChild(option);
+                select.value = projectName;
+                
+                // 現在のデータを保存してから新しいプロジェクトに切り替え
+                saveProject();
+                nodes = [];
+                connections = [];
+                redraw();
+            }
+        }
+
+        function saveProject() {
+            const projectName = document.getElementById('projectSelect').value;
+            const data = {
+                nodes: nodes,
+                connections: connections
+            };
+            localStorage.setItem(`philosophyMap_${projectName}`, JSON.stringify(data));
+            alert('保存しました！');
+        }
+
+        function loadProject(projectName) {
+            const data = localStorage.getItem(`philosophyMap_${projectName}`);
+            if (data) {
+                const parsed = JSON.parse(data);
+                nodes = parsed.nodes || [];
+                connections = parsed.connections || [];
+                redraw();
+            }
+        }
+
+        function exportToPNG() {
+            const link = document.createElement('a');
+            link.download = `philosophyMap_${new Date().toISOString().split('T')[0]}.png`;
+            link.href = canvas.toDataURL();
+            link.click();
+        }
+
+        // イベントリスナーの設定
+        function setupEventListeners() {
+            // 右クリックメニュー
+            canvas.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                const node = findNodeAt(x, y);
+                const connectionPoint = findConnectionAt(x, y);
+                
+                // ノード、線、または空白によってメニューを変える
+                if (node) {
+                    showContextMenu(x, y, node, null);
+                } else if (connectionPoint) {
+                    showContextMenu(x, y, null, connectionPoint.connection);
+                } else {
+                    showContextMenu(x, y, null, null);
+                }
+            });
+
+            // クリック処理
+            canvas.addEventListener('click', (e) => {
+                hideContextMenu();
+                if (editingNode) return; // テキスト編集中はスキップ
+                
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                const node = findNodeAt(x, y);
+                
+                if (node) {
+                    selectedNode = node;
+                    if (e.detail === 2) { // ダブルクリック
+                        startTextEdit(node);
+                    }
+                } else {
+                    selectedNode = null;
+                }
+                redraw();
+            });
+
+            // マウスダウン
+            canvas.addEventListener('mousedown', (e) => {
+                if (e.button !== 0) return; // 左クリックのみ
+                
+                const rect = canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                const node = findNodeAt(x, y);
+                const connectionPoint = findConnectionAt(x, y);
+                
+                if (e.shiftKey) {
+                    // Shift+クリックで接続開始
+                    if (node) {
+                        isDrawingConnection = true;
+                        connectionStart = {
+                            id: node.id,
+                            type: 'node',
+                            x: node.x,
+                            y: node.y
+                        };
+                    } else if (connectionPoint) {
+                        isDrawingConnection = true;
+                        connectionStart = {
+                            id: connectionPoint.connection.id,
+                            type: 'connection',
+                            connectionPoint: connectionPoint.point,
+                            x: connectionPoint.point.x,
+                            y: connectionPoint.point.y
+                        };
+                    }
+                } else if (node) {
+                    // ノードドラッグ開始
+                    isDragging = true;
+                    selectedNode = node;
+                }
+            });
+
+            // マウス移動
+            canvas.addEventListener('mousemove', (e) => {
+                const rect = canvas.getBoundingClientRect();
+                mousePos.x = e.clientX - rect.left;
+                mousePos.y = e.clientY - rect.top;
+                
+                if (isDragging && selectedNode) {
+                    selectedNode.x = mousePos.x;
+                    selectedNode.y = mousePos.y;
+                    redraw();
+                } else if (isDrawingConnection) {
+                    redraw();
+                }
+            });
+
+            // マウスアップ
+            canvas.addEventListener('mouseup', (e) => {
+                if (isDrawingConnection) {
+                    const rect = canvas.getBoundingClientRect();
+                    const x = e.clientX - rect.left;
+                    const y = e.clientY - rect.top;
+                    const targetNode = findNodeAt(x, y);
+                    const targetConnection = findConnectionAt(x, y);
+                    
+                    if (targetNode && connectionStart.type === 'node' && targetNode.id !== connectionStart.id) {
+                        // ノードからノードへの接続
+                        connections.push({
+                            id: Date.now(),
+                            from: connectionStart.id,
+                            to: targetNode.id,
+                            fromType: 'node',
+                            toType: 'node',
+                            type: 'main'
+                        });
+                        const fromNode = nodes.find(n => n.id === connectionStart.id);
+                        if (fromNode) fromNode.subNodeCount++;
+                    } else if (targetNode && connectionStart.type === 'connection') {
+                        // 線からノードへの接続
+                        connections.push({
+                            id: Date.now(),
+                            from: connectionStart.id,
+                            to: targetNode.id,
+                            fromType: 'connection',
+                            toType: 'node',
+                            connectionPoint: connectionStart.connectionPoint,
+                            type: 'derivative'
+                        });
+                    } else if (targetConnection && connectionStart.type === 'node' && 
+                              targetConnection.connection.id !== connectionStart.id) {
+                        // ノードから線への接続
+                        connections.push({
+                            id: Date.now(),
+                            from: connectionStart.id,
+                            to: targetConnection.connection.id,
+                            fromType: 'node',
+                            toType: 'connection',
+                            connectionPoint: targetConnection.point,
+                            type: 'complement'
+                        });
+                        const fromNode = nodes.find(n => n.id === connectionStart.id);
+                        if (fromNode) fromNode.subNodeCount++;
+                    } else if (targetConnection && connectionStart.type === 'connection' && 
+                              targetConnection.connection.id !== connectionStart.id) {
+                        // 線から線への接続
+                        connections.push({
+                            id: Date.now(),
+                            from: connectionStart.id,
+                            to: targetConnection.connection.id,
+                            fromType: 'connection',
+                            toType: 'connection',
+                            fromConnectionPoint: connectionStart.connectionPoint,
+                            toConnectionPoint: targetConnection.point,
+                            type: 'complement'
+                        });
+                    }
+                    
+                    redraw();
+                    isDrawingConnection = false;
+                    connectionStart = null;
+                }
+                isDragging = false;
+            });
+
+            // プロジェクト選択変更時
+            document.getElementById('projectSelect').addEventListener('change', (e) => {
+                loadProject(e.target.value);
+            });
+
+            // ドキュメント全体のクリックでメニューを閉じる
+            document.addEventListener('click', (e) => {
+                if (contextMenu && !contextMenu.contains(e.target)) {
+                    hideContextMenu();
+                }
+            });
+
+            // リサイズイベント
+            window.addEventListener('resize', resizeCanvas);
+        }
+
+        // 初期化
+        function init() {
+            resizeCanvas();
+            setupEventListeners();
+            redraw();
+        }
+
+        // ページ読み込み完了後に初期化
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+    </script>
+</body>
+</html>
